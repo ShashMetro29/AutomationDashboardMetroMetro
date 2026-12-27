@@ -6,6 +6,7 @@ import DashboardPage from "../features/dashboard/pages/DashboardPage";
 import CountryPage from "../features/countries/pages/CountryPage";
 import ApplicationListPage from "../features/applications/pages/ApplicationListPage";
 import ApplicationDetailsPage from "../features/applications/pages/ApplicationDetailsPage";
+import AiChatPage from "../features/chat/pages/AiChatPage";
 
 import MetroAppLayout from "../components/layout/MetroAppLayout";
 import { getStoredAuthSession } from "../services/authService";
@@ -72,6 +73,11 @@ export const router = [
       {
         path: "/applications/:applicationId",
         element: <ApplicationDetailsPage />,
+      },
+
+      {
+        path: "/ai-chat",
+        element: <AiChatPage />,
       },
     ],
   },

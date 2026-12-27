@@ -23,6 +23,7 @@ import {
 
 import {
   AppsRounded,
+  AutoAwesomeRounded,
   DashboardRounded,
   FlagRounded,
   HealthAndSafetyRounded,
@@ -68,6 +69,11 @@ const navigationItems = [
     label: "Applications",
     path: "/applications",
     icon: <AppsRounded />,
+  },
+  {
+    label: "AI Assistant",
+    path: "/ai-chat",
+    icon: <AutoAwesomeRounded />,
   },
 ];
 
