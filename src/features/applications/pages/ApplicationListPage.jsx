@@ -5,7 +5,6 @@ import {
   Button,
   Card,
   CardContent,
-  Checkbox,
   Chip,
   CircularProgress,
   Dialog,
@@ -13,7 +12,6 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
-  FormControlLabel,
   Grid,
   IconButton,
   InputAdornment,
@@ -39,32 +37,10 @@ import { countries } from "../../../data/dummyData";
 import { getCountryIdFromSession, getStoredAuthSession } from "../../../services/authService";
 import {
   createApplication,
-  createComponent,
-  createEnvironment,
   getApplicationsByCountry,
 } from "../../../services/applicationService";
+import { buildApplicationCreatePayload } from "../utils/applicationPayloads";
 import { getHealthStatusMeta, summarizeApplicationHealth } from "../utils/health";
-
-const createEmptyComponent = () => ({
-  name: "",
-  componentType: "APPLICATION_SERVER",
-  endpoint: "",
-  hostName: "",
-  port: "",
-  technology: "",
-  version: "",
-  isCritical: true,
-  enabled: true,
-});
-
-const allowedEnvironmentNames = ["PRODUCTION", "PRE_PRODUCTION"];
-
-const createEmptyEnvironment = (name = "PRODUCTION") => ({
-  name,
-  baseUrl: "",
-  enabled: true,
-  components: [createEmptyComponent()],
-});
 
 const normalizeApplication = (application) => ({
   ...application,
@@ -75,33 +51,6 @@ const normalizeApplication = (application) => ({
   environments: Array.isArray(application.environments) ? application.environments : [],
   isActive: application.is_active ?? application.isActive ?? true,
 });
-
-const componentHasValue = (component) => {
-  if (!component) {
-    return false;
-  }
-
-  return Boolean(
-    (component.name || "").trim() ||
-      (component.endpoint || "").trim() ||
-      (component.hostName || "").trim() ||
-      (component.technology || "").trim() ||
-      (component.version || "").trim()
-  );
-};
-
-const environmentHasValue = (environment) => {
-  if (!environment) {
-    return false;
-  }
-
-  const hasEnvironmentData = Boolean((environment.name || "").trim() || (environment.baseUrl || "").trim());
-  const hasComponentData = Array.isArray(environment.components)
-    ? environment.components.some((component) => componentHasValue(component))
-    : false;
-
-  return hasEnvironmentData || hasComponentData;
-};
 
 function ApplicationListPage() {
   const navigate = useNavigate();
@@ -123,7 +72,6 @@ function ApplicationListPage() {
     description: "",
     ownerTeam: "",
     documentationUrl: "",
-    environments: [createEmptyEnvironment()],
   });
 
   const rawCountryId =
@@ -198,94 +146,6 @@ function ApplicationListPage() {
     }));
   };
 
-  const updateEnvironmentField = (environmentIndex, fieldName, value) => {
-    setFormData((prev) => ({
-      ...prev,
-      environments: prev.environments.map((environment, index) =>
-        index === environmentIndex ? { ...environment, [fieldName]: value } : environment
-      ),
-    }));
-  };
-
-  const updateComponentField = (environmentIndex, componentIndex, fieldName, value) => {
-    setFormData((prev) => ({
-      ...prev,
-      environments: prev.environments.map((environment, envIndex) => {
-        if (envIndex !== environmentIndex) {
-          return environment;
-        }
-
-        return {
-          ...environment,
-          components: environment.components.map((component, compIndex) =>
-            compIndex === componentIndex ? { ...component, [fieldName]: value } : component
-          ),
-        };
-      }),
-    }));
-  };
-
-  const addEnvironment = () => {
-    setFormData((prev) => {
-      const existingNames = new Set(
-        (prev.environments || []).map((environment) =>
-          String(environment.name || "").trim().toUpperCase().replace(/-/g, "_")
-        )
-      );
-
-      const nextName =
-        !existingNames.has("PRODUCTION")
-          ? "PRODUCTION"
-          : !existingNames.has("PRE_PRODUCTION")
-            ? "PRE_PRODUCTION"
-            : null;
-
-      if (!nextName) {
-        return prev;
-      }
-
-      return {
-        ...prev,
-        environments: [...prev.environments, createEmptyEnvironment(nextName)],
-      };
-    });
-  };
-
-  const removeEnvironment = (environmentIndex) => {
-    setFormData((prev) => ({
-      ...prev,
-      environments: prev.environments.filter((_, index) => index !== environmentIndex),
-    }));
-  };
-
-  const addComponent = (environmentIndex) => {
-    setFormData((prev) => ({
-      ...prev,
-      environments: prev.environments.map((environment, index) =>
-        index === environmentIndex
-          ? { ...environment, components: [...environment.components, createEmptyComponent()] }
-          : environment
-      ),
-    }));
-  };
-
-  const removeComponent = (environmentIndex, componentIndex) => {
-    setFormData((prev) => ({
-      ...prev,
-      environments: prev.environments.map((environment, envIndex) => {
-        if (envIndex !== environmentIndex) {
-          return environment;
-        }
-
-        const nextComponents = environment.components.filter((_, index) => index !== componentIndex);
-        return {
-          ...environment,
-          components: nextComponents.length ? nextComponents : [createEmptyComponent()],
-        };
-      }),
-    }));
-  };
-
   const resetForm = () => {
     setFormData({
       countryId: resolvedCountryId ? String(resolvedCountryId) : "",
@@ -294,7 +154,6 @@ function ApplicationListPage() {
       description: "",
       ownerTeam: "",
       documentationUrl: "",
-      environments: [createEmptyEnvironment()],
     });
   };
 
@@ -317,77 +176,19 @@ function ApplicationListPage() {
       return;
     }
 
-    const filteredEnvironments = formData.environments
-      .map((environment) => {
-        const normalizedName = String(environment.name || "PRODUCTION").trim().toUpperCase().replace(/-/g, "_");
-        const validComponents = (environment.components || []).filter((component) => componentHasValue(component));
-
-        if (!allowedEnvironmentNames.includes(normalizedName)) {
-          return { invalid: `Environment name must be PRODUCTION or PRE_PRODUCTION. Received: ${environment.name || "unknown"}` };
-        }
-
-        if (!validComponents.length) {
-          return { invalid: "Each environment must include at least one valid component before submission." };
-        }
-
-        if (!String(environment.baseUrl || "").trim()) {
-          return { invalid: "Each environment needs a base URL so the environment can be monitored." };
-        }
-
-        return {
-          name: normalizedName,
-          baseUrl: String(environment.baseUrl || "").trim(),
-          enabled: Boolean(environment.enabled),
-          components: validComponents.map((component) => ({
-            name: String(component.name || "").trim(),
-            componentType: component.componentType || "APPLICATION_SERVER",
-            endpoint: String(component.endpoint || "").trim(),
-            hostName: String(component.hostName || "").trim(),
-            port: component.port ? Number(component.port) : undefined,
-            technology: String(component.technology || "").trim(),
-            version: String(component.version || "").trim(),
-            isCritical: Boolean(component.isCritical),
-            enabled: Boolean(component.enabled),
-          })),
-        };
-      })
-      .filter(Boolean);
-
-    const invalidEnvironment = filteredEnvironments.find((environment) => environment?.invalid);
-    if (invalidEnvironment) {
-      setErrorMessage(invalidEnvironment.invalid);
-      return;
-    }
-
-    const environmentNameCounts = new Map();
-    for (const environment of filteredEnvironments) {
-      environmentNameCounts.set(environment.name, (environmentNameCounts.get(environment.name) || 0) + 1);
-    }
-
-    const duplicateEnvironment = [...environmentNameCounts.entries()].find(([, count]) => count > 1);
-    if (duplicateEnvironment) {
-      setErrorMessage(`Only one ${duplicateEnvironment[0]} environment is allowed per application.`);
-      return;
-    }
-
-    if (!filteredEnvironments.length) {
-      setErrorMessage("Add at least one valid PRODUCTION or PRE_PRODUCTION environment before submitting the application.");
-      return;
-    }
-
     setSubmitting(true);
     setErrorMessage("");
     setSuccessMessage("");
 
     try {
-      const applicationPayload = {
-        countryId: Number(resolvedCountryId),
+      const applicationPayload = buildApplicationCreatePayload({
+        countryId: resolvedCountryId,
         name: trimmedName,
         code: trimmedCode,
         description: trimmedDescription,
         ownerTeam: trimmedOwnerTeam,
         documentationUrl: trimmedDocumentation,
-      };
+      });
 
       const createdApplication = await createApplication(applicationPayload);
       const applicationId = createdApplication?.id ?? createdApplication?.applicationId ?? createdApplication?.data?.id;
@@ -396,37 +197,7 @@ function ApplicationListPage() {
         throw new Error("Application was created without a valid identifier.");
       }
 
-      for (const environment of filteredEnvironments) {
-        const createdEnvironment = await createEnvironment({
-          applicationId: Number(applicationId),
-          name: environment.name,
-          baseUrl: environment.baseUrl,
-          enabled: environment.enabled,
-        });
-
-        const environmentId = createdEnvironment?.id ?? createdEnvironment?.environmentId ?? createdEnvironment?.data?.id;
-
-        if (!environmentId) {
-          throw new Error(`Environment ${environment.name} was created without a valid identifier.`);
-        }
-
-        for (const component of environment.components) {
-          await createComponent({
-            environmentId: Number(environmentId),
-            name: component.name,
-            componentType: component.componentType,
-            endpoint: component.endpoint,
-            hostName: component.hostName,
-            port: Number(component.port),
-            technology: component.technology,
-            version: component.version,
-            isCritical: Boolean(component.isCritical),
-            enabled: Boolean(component.enabled),
-          });
-        }
-      }
-
-      setSuccessMessage("Application, environment records, and components were created successfully.");
+      setSuccessMessage("Application created successfully. Add environments and components from the application details page.");
       setDialogOpen(false);
       resetForm();
       await fetchApplications();
@@ -434,7 +205,7 @@ function ApplicationListPage() {
       setErrorMessage(
         error?.response?.data?.message ||
           error?.message ||
-          "Unable to create the application hierarchy. Please review the values and try again."
+          "Unable to create the application. Please review the values and try again."
       );
     } finally {
       setSubmitting(false);
@@ -624,128 +395,29 @@ function ApplicationListPage() {
         </Card>
       )}
 
-      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} fullWidth maxWidth="lg">
-        <DialogTitle sx={{ pb: 1.5 }}>Create application hierarchy</DialogTitle>
+      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} fullWidth maxWidth="md">
+        <DialogTitle sx={{ pb: 1.5 }}>Create application</DialogTitle>
 
         <DialogContent>
           <Box component="form" id="create-application-form" onSubmit={handleApplicationSubmit} noValidate>
-            <Stack spacing={2.8} sx={{ mt: 1 }}>
-              <Box>
-                <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 1.4 }}>
-                  1. Application details
+            <Stack spacing={2.5} sx={{ mt: 1 }}>
+              <Box sx={{ p: 1.5, borderRadius: 2, backgroundColor: "rgba(25, 118, 210, 0.04)", border: "1px solid rgba(25,118,210,0.12)" }}>
+                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+                  Create the application record first. After that, add the environment and component records from the details page using the dedicated actions.
                 </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1.6 }}>
-                  Create the application first, then add PRODUCTION / PRE_PRODUCTION environments, and finally attach components to each environment.
-                </Typography>
-
-                <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-                  <TextField label="Application name" name="name" value={formData.name} onChange={handleMainFieldChange} fullWidth required />
-                  <TextField label="Application code" name="code" value={formData.code} onChange={handleMainFieldChange} fullWidth required />
-                </Stack>
-
-                <TextField label="Description" name="description" value={formData.description} onChange={handleMainFieldChange} fullWidth multiline rows={3} required sx={{ mt: 2 }} />
-
-                <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ mt: 2 }}>
-                  <TextField label="Owner team" name="ownerTeam" value={formData.ownerTeam} onChange={handleMainFieldChange} fullWidth required />
-                  <TextField label="Documentation URL" name="documentationUrl" value={formData.documentationUrl} onChange={handleMainFieldChange} fullWidth required />
-                </Stack>
               </Box>
 
-              {formData.environments.map((environment, environmentIndex) => (
-                <Box key={`environment-${environmentIndex}`} sx={{ p: 2, border: "1px solid rgba(148,163,184,0.35)", borderRadius: 3, backgroundColor: "rgba(15, 23, 42, 0.012)" }}>
-                  <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", sm: "center" }} spacing={1} sx={{ mb: 2 }}>
-                    <Typography variant="subtitle1" fontWeight={800}>
-                      Environment {environmentIndex + 1}
-                    </Typography>
-                    {formData.environments.length > 1 ? (
-                      <Button color="error" size="small" onClick={() => removeEnvironment(environmentIndex)}>
-                        Remove environment
-                      </Button>
-                    ) : null}
-                  </Stack>
+              <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+                <TextField label="Application name" name="name" value={formData.name} onChange={handleMainFieldChange} fullWidth required />
+                <TextField label="Application code" name="code" value={formData.code} onChange={handleMainFieldChange} fullWidth required />
+              </Stack>
 
-                  <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-                    <FormControl fullWidth>
-                      <InputLabel>Environment</InputLabel>
-                      <Select label="Environment" value={environment.name} onChange={(event) => updateEnvironmentField(environmentIndex, "name", event.target.value)}>
-                        {allowedEnvironmentNames.map((option) => (
-                          <MenuItem key={option} value={option}>
-                            {option}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
+              <TextField label="Description" name="description" value={formData.description} onChange={handleMainFieldChange} fullWidth multiline rows={3} required />
 
-                    <TextField label="Base URL" value={environment.baseUrl} onChange={(event) => updateEnvironmentField(environmentIndex, "baseUrl", event.target.value)} fullWidth required />
-                  </Stack>
-
-                  <FormControlLabel
-                    control={<Checkbox checked={Boolean(environment.enabled)} onChange={(event) => updateEnvironmentField(environmentIndex, "enabled", event.target.checked)} color="primary" />}
-                    label="Environment enabled"
-                    sx={{ mt: 1 }}
-                  />
-
-                  <Box sx={{ mt: 2.5 }}>
-                    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.4 }}>
-                      <Typography variant="subtitle2" fontWeight={800}>Components</Typography>
-                      <Button size="small" variant="outlined" startIcon={<Add />} onClick={() => addComponent(environmentIndex)}>
-                        Add component
-                      </Button>
-                    </Stack>
-
-                    <Stack spacing={2}>
-                      {environment.components.map((component, componentIndex) => (
-                        <Box key={`component-${environmentIndex}-${componentIndex}`} sx={{ p: 1.6, border: "1px solid rgba(148,163,184,0.25)", borderRadius: 2, backgroundColor: "rgba(255,255,255,0.7)" }}>
-                          <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" alignItems={{ xs: "flex-start", sm: "center" }} spacing={1} sx={{ mb: 1.2 }}>
-                            <Typography variant="subtitle2" fontWeight={700}>Component {componentIndex + 1}</Typography>
-                            {environment.components.length > 1 ? (
-                              <Button color="error" size="small" onClick={() => removeComponent(environmentIndex, componentIndex)}>
-                                Remove
-                              </Button>
-                            ) : null}
-                          </Stack>
-
-                          <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-                            <TextField label="Component name" value={component.name} onChange={(event) => updateComponentField(environmentIndex, componentIndex, "name", event.target.value)} fullWidth required />
-                            <FormControl fullWidth>
-                              <InputLabel>Component type</InputLabel>
-                              <Select label="Component type" value={component.componentType} onChange={(event) => updateComponentField(environmentIndex, componentIndex, "componentType", event.target.value)}>
-                                <MenuItem value="APPLICATION_SERVER">APPLICATION_SERVER</MenuItem>
-                                <MenuItem value="DATABASE">DATABASE</MenuItem>
-                                <MenuItem value="INTERFACE">INTERFACE</MenuItem>
-                                <MenuItem value="CACHE">CACHE</MenuItem>
-                                <MenuItem value="MESSAGE_BROKER">MESSAGE_BROKER</MenuItem>
-                              </Select>
-                            </FormControl>
-                          </Stack>
-
-                          <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ mt: 2 }}>
-                            <TextField label="Endpoint" value={component.endpoint || ""} onChange={(event) => updateComponentField(environmentIndex, componentIndex, "endpoint", event.target.value)} fullWidth />
-                            <TextField label="Host name" value={component.hostName || ""} onChange={(event) => updateComponentField(environmentIndex, componentIndex, "hostName", event.target.value)} fullWidth />
-                          </Stack>
-
-                          <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ mt: 2 }}>
-                            <TextField label="Port" type="number" value={component.port || ""} onChange={(event) => updateComponentField(environmentIndex, componentIndex, "port", event.target.value)} fullWidth />
-                            <TextField label="Technology" value={component.technology || ""} onChange={(event) => updateComponentField(environmentIndex, componentIndex, "technology", event.target.value)} fullWidth />
-                          </Stack>
-
-                          <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ mt: 2 }}>
-                            <TextField label="Version" value={component.version || ""} onChange={(event) => updateComponentField(environmentIndex, componentIndex, "version", event.target.value)} fullWidth />
-                            <FormControlLabel
-                              control={<Checkbox checked={Boolean(component.isCritical)} onChange={(event) => updateComponentField(environmentIndex, componentIndex, "isCritical", event.target.checked)} color="primary" />}
-                              label="Critical"
-                            />
-                          </Stack>
-                        </Box>
-                      ))}
-                    </Stack>
-                  </Box>
-                </Box>
-              ))}
-
-              <Button variant="outlined" startIcon={<Add />} onClick={addEnvironment}>
-                Add environment
-              </Button>
+              <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+                <TextField label="Owner team" name="ownerTeam" value={formData.ownerTeam} onChange={handleMainFieldChange} fullWidth required />
+                <TextField label="Documentation URL" name="documentationUrl" value={formData.documentationUrl} onChange={handleMainFieldChange} fullWidth required />
+              </Stack>
             </Stack>
           </Box>
         </DialogContent>

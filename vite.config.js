@@ -4,4 +4,10 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  test: {
+    environment: 'jsdom',
+    include: ['src/**/*.test.jsx'],
+    setupFiles: './src/test/setup.js',
+    testTimeout: 15000,
+  },
 })

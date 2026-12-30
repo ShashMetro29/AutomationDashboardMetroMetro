@@ -48,6 +48,7 @@ import {
   updateComponent,
   updateEnvironment,
 } from "../../../services/applicationService";
+import { buildComponentCreatePayload, buildEnvironmentCreatePayload } from "../utils/applicationPayloads";
 import { getHealthStatusMeta, summarizeApplicationHealth } from "../utils/health";
 
 const normalizeApplication = (application) => ({
@@ -76,14 +77,6 @@ const createDefaultEnvironmentForm = () => ({
   name: "PRODUCTION",
   baseUrl: "",
   enabled: true,
-  componentName: "",
-  componentType: "APPLICATION_SERVER",
-  endpoint: "",
-  hostName: "",
-  port: "",
-  technology: "",
-  version: "",
-  isCritical: true,
 });
 
 function MetricCard({ title, value, subtitle, icon, color }) {
@@ -145,7 +138,6 @@ function ApplicationDetailsPage() {
   const [componentForm, setComponentForm] = useState(createDefaultComponentForm());
   const [editingEnvironmentId, setEditingEnvironmentId] = useState(null);
   const [editingComponentId, setEditingComponentId] = useState(null);
-  const [selectedEnvironmentId, setSelectedEnvironmentId] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const countryIdFromQuery = Number(new URLSearchParams(location.search).get("countryId"));
@@ -233,14 +225,6 @@ function ApplicationDetailsPage() {
       name: environment.name || "PRODUCTION",
       baseUrl: environment.base_url || environment.baseUrl || "",
       enabled: environment.enabled ?? environment.isActive ?? true,
-      componentName: "",
-      componentType: "APPLICATION_SERVER",
-      endpoint: "",
-      hostName: "",
-      port: "",
-      technology: "",
-      version: "",
-      isCritical: true,
     });
     setEnvironmentDialogOpen(true);
   };
@@ -253,7 +237,6 @@ function ApplicationDetailsPage() {
 
     const firstEnvironment = application.environments[0];
     setEditingComponentId(null);
-    setSelectedEnvironmentId(String(firstEnvironment.id || ""));
     setComponentForm({
       ...createDefaultComponentForm(),
       environmentId: String(firstEnvironment.id || ""),
@@ -263,7 +246,6 @@ function ApplicationDetailsPage() {
 
   const openEditComponentDialog = (environmentId, component) => {
     setEditingComponentId(component.id);
-    setSelectedEnvironmentId(String(environmentId || ""));
     setComponentForm({
       name: component.name || "",
       componentType: component.component_type || component.componentType || "APPLICATION_SERVER",
@@ -326,29 +308,12 @@ function ApplicationDetailsPage() {
       if (editingEnvironmentId) {
         await updateEnvironment(editingEnvironmentId, payload);
       } else {
-        const environmentPayload = {
-          applicationId: Number(application.id),
-          ...payload,
-          components: [
-            {
-              name: environmentForm.componentName.trim(),
-              componentType: environmentForm.componentType || "APPLICATION_SERVER",
-              endpoint: environmentForm.endpoint?.trim() || undefined,
-              hostName: environmentForm.hostName?.trim() || undefined,
-              port: environmentForm.port ? Number(environmentForm.port) : undefined,
-              technology: environmentForm.technology?.trim() || undefined,
-              version: environmentForm.version?.trim() || undefined,
-              isCritical: Boolean(environmentForm.isCritical),
-              enabled: true,
-            },
-          ].filter((component) => component.name || component.endpoint || component.hostName || component.technology || component.version),
-        };
-
-        if (!environmentPayload.components.length) {
-          throw new Error("Provide at least one component for the new environment.");
-        }
-
-        await createEnvironment(environmentPayload);
+        await createEnvironment(
+          buildEnvironmentCreatePayload({
+            applicationId: application.id,
+            ...payload,
+          })
+        );
       }
 
       setEnvironmentDialogOpen(false);
@@ -370,20 +335,20 @@ function ApplicationDetailsPage() {
       return;
     }
 
-    const payload = {
+    const payload = buildComponentCreatePayload({
       environmentId: Number(componentForm.environmentId),
-      name: componentForm.name.trim(),
-      componentType: componentForm.componentType || "APPLICATION_SERVER",
-      endpoint: componentForm.endpoint?.trim() || undefined,
-      hostName: componentForm.hostName?.trim() || undefined,
-      port: componentForm.port ? Number(componentForm.port) : undefined,
-      technology: componentForm.technology?.trim() || undefined,
-      version: componentForm.version?.trim() || undefined,
-      isCritical: Boolean(componentForm.isCritical),
-      enabled: Boolean(componentForm.enabled),
-    };
+      name: componentForm.name,
+      componentType: componentForm.componentType,
+      endpoint: componentForm.endpoint,
+      hostName: componentForm.hostName,
+      port: componentForm.port,
+      technology: componentForm.technology,
+      version: componentForm.version,
+      isCritical: componentForm.isCritical,
+      enabled: componentForm.enabled,
+    });
 
-    if (!payload.name && !payload.endpoint && !payload.hostName && !payload.technology) {
+    if (!payload.name && !payload.hostName && !payload.technology) {
       setErrorMessage("Add at least one valid component field before saving.");
       return;
     }
@@ -400,7 +365,6 @@ function ApplicationDetailsPage() {
 
       setComponentDialogOpen(false);
       setEditingComponentId(null);
-      setSelectedEnvironmentId("");
       setComponentForm(createDefaultComponentForm());
       await loadApplication();
     } catch (error) {
@@ -486,7 +450,7 @@ function ApplicationDetailsPage() {
           Back to applications
         </Button>
 
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} justifyContent="flex-end" sx={{ width: { xs: "100%", sm: "auto" } }}>
           <Button variant="outlined" startIcon={<Add />} onClick={openCreateEnvironmentDialog}>
             Add environment
           </Button>
@@ -761,42 +725,6 @@ function ApplicationDetailsPage() {
               <Button variant="outlined" color={environmentForm.enabled ? "success" : "inherit"} onClick={() => setEnvironmentForm((prev) => ({ ...prev, enabled: !prev.enabled }))}>
                 {environmentForm.enabled ? "Enabled" : "Disabled"}
               </Button>
-
-              {!editingEnvironmentId ? (
-                <Box sx={{ p: 1.8, border: "1px solid rgba(148,163,184,0.25)", borderRadius: 2 }}>
-                  <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>Initial component</Typography>
-                  <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-                    <TextField label="Component name" value={environmentForm.componentName} onChange={(event) => setEnvironmentForm((prev) => ({ ...prev, componentName: event.target.value }))} fullWidth required />
-                    <FormControl fullWidth>
-                      <InputLabel>Component type</InputLabel>
-                      <Select label="Component type" value={environmentForm.componentType} onChange={(event) => setEnvironmentForm((prev) => ({ ...prev, componentType: event.target.value }))}>
-                        <MenuItem value="APPLICATION_SERVER">APPLICATION_SERVER</MenuItem>
-                        <MenuItem value="DATABASE">DATABASE</MenuItem>
-                        <MenuItem value="INTERFACE">INTERFACE</MenuItem>
-                        <MenuItem value="CACHE">CACHE</MenuItem>
-                        <MenuItem value="MESSAGE_BROKER">MESSAGE_BROKER</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Stack>
-
-                  <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ mt: 2 }}>
-                    <TextField label="Endpoint" value={environmentForm.endpoint} onChange={(event) => setEnvironmentForm((prev) => ({ ...prev, endpoint: event.target.value }))} fullWidth />
-                    <TextField label="Host name" value={environmentForm.hostName} onChange={(event) => setEnvironmentForm((prev) => ({ ...prev, hostName: event.target.value }))} fullWidth />
-                  </Stack>
-
-                  <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ mt: 2 }}>
-                    <TextField label="Port" type="number" value={environmentForm.port} onChange={(event) => setEnvironmentForm((prev) => ({ ...prev, port: event.target.value }))} fullWidth />
-                    <TextField label="Technology" value={environmentForm.technology} onChange={(event) => setEnvironmentForm((prev) => ({ ...prev, technology: event.target.value }))} fullWidth />
-                  </Stack>
-
-                  <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ mt: 2 }}>
-                    <TextField label="Version" value={environmentForm.version} onChange={(event) => setEnvironmentForm((prev) => ({ ...prev, version: event.target.value }))} fullWidth />
-                    <Button variant="outlined" color={environmentForm.isCritical ? "error" : "inherit"} onClick={() => setEnvironmentForm((prev) => ({ ...prev, isCritical: !prev.isCritical }))}>
-                      {environmentForm.isCritical ? "Critical" : "Standard"}
-                    </Button>
-                  </Stack>
-                </Box>
-              ) : null}
             </Stack>
           </Box>
         </DialogContent>
